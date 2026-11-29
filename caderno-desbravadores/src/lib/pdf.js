@@ -6,7 +6,7 @@ const margin = 15;
 const pageWidth = 210;
 const contentWidth = pageWidth - margin * 2;
 
-export async function generateScoutPDF({ scout, observation = '', classes, progress, submissions, onProgress = () => {} }) {
+export async function generateScoutPDF({ scout, observation = '', classes, checklistClasses = classes, progress, submissions, onProgress = () => {} }) {
   const measurer = new jsPDF({ unit: 'mm', format: 'a4' });
   const operations = [];
   const approvedEntries = classes.flatMap((classData) => classData.requirements.flatMap(([, items]) =>
@@ -73,14 +73,36 @@ export async function generateScoutPDF({ scout, observation = '', classes, progr
   write(`Nascimento: ${scout.birth || '—'}   Clube: ${scout.club || '—'}   Unidade: ${scout.unit || '—'}`);
   const cleanObservation = String(observation || '').trim();
   if (cleanObservation) {
-    write('Observações', { size: 10, bold: true, color: [20, 80, 154], gap: 1 });
-    write(cleanObservation, { size: 9, indent: 2, gap: 4 });
+    const observationSize = 12;
+    measurer.setFont('helvetica', 'normal');
+    measurer.setFontSize(observationSize);
+    const observationLines = measurer.splitTextToSize(cleanObservation, contentWidth - 12);
+    const observationLineHeight = observationSize * 0.42 + 1.7;
+    const observationHeight = 18 + observationLines.length * observationLineHeight;
+    operations.push({
+      type: 'roundedRect', x: margin, y, width: contentWidth,
+      height: observationHeight, radius: 2, color: [255, 247, 214]
+    });
+    operations.push({
+      type: 'rect', x: margin, y, width: 2, height: observationHeight,
+      color: [190, 124, 28]
+    });
+    operations.push({
+      type: 'text', text: 'OBSERVAÇÃO', x: margin + 6, y: y + 7,
+      size: 9, bold: true, color: [130, 82, 12]
+    });
+    observationLines.forEach((line, index) => operations.push({
+      type: 'text', text: line, x: margin + 6,
+      y: y + 14 + index * observationLineHeight,
+      size: observationSize, bold: false, color: [45, 54, 64]
+    }));
+    y += observationHeight + 4;
   }
   y += 3;
   write('CHECKLIST DAS CLASSES', { size: 16, bold: true, color: [20, 80, 154], gap: 2 });
   write('Visão geral dos requisitos aprovados e pendentes.', { size: 9, color: [85, 105, 125], gap: 5 });
 
-  const checklistCanvas = drawChecklistCanvas(classes, submissions);
+  const checklistCanvas = drawChecklistCanvas(checklistClasses, submissions);
   const checklistPng = await new Promise((resolve, reject) => {
     checklistCanvas.toBlob((result) => result ? resolve(result) : reject(new Error('Não foi possível preparar a imagem da checklist.')), 'image/png');
   });

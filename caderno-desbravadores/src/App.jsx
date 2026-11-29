@@ -62,6 +62,29 @@ const isEvaluator = (role) =>
   role === 'DIRECTOR' ||
   role === 'REGIONAL';
 
+const needsReviewForRole = (submission, role) => {
+  if (role === 'REGIONAL') return submission?.status === 'adminApproved';
+  if (role === 'ADMIN' || role === 'DIRECTOR') {
+    return ['submitted', 'regionalRejected'].includes(submission?.status);
+  }
+  return false;
+};
+
+const getPendingClassForScout = (scoutId, db, role) => {
+  if (!scoutId) return '';
+  return classes.find((classData) =>
+    flattenRequirements(classData).some((item) =>
+      needsReviewForRole(
+        db?.submissions?.[`${scoutId}:${classData.slug}:${item.id}`],
+        role
+      )
+    )
+  )?.slug || '';
+};
+
+const scoutHasPendingReview = (scoutId, db, role) =>
+  Boolean(getPendingClassForScout(scoutId, db, role));
+
 function MigrationTools({ user }) {
   const [ready, setReady] = useState(false);
   const [shared, setShared] = useState(null);
@@ -1203,6 +1226,9 @@ function Requirement({
 }) {
   const editable =
     role === 'DESBRAVADOR';
+  const needsReview =
+    isEvaluator(role) &&
+    needsReviewForRole(submission, role);
 
   return (
     <article
@@ -1214,7 +1240,7 @@ function Requirement({
         editable && !open
           ? 'is-collapsed'
           : 'is-open'
-      }`}
+      } ${needsReview ? 'needs-review' : ''}`}
       onClick={() => {
         if (editable && !open) {
           onToggle?.();
@@ -1435,6 +1461,21 @@ function ClassPage({
 
   const canEdit =
     user.role === 'DESBRAVADOR';
+
+  const firstPendingRequirement = classData?.requirements
+    .flatMap(([, items]) => items)
+    .find((item) => needsReviewForRole(
+      db.submissions?.[`${scout.id}:${classData.slug}:${item.id}`],
+      user.role
+    ));
+
+  useEffect(() => {
+    if (!isEvaluator(user.role) || !firstPendingRequirement) return;
+    document.querySelector('.requirement.needs-review')?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center'
+    });
+  }, [scout.id, selected, user.role, firstPendingRequirement?.id]);
 
   const handleSubmit = async (
     item,
@@ -2177,7 +2218,8 @@ function ScoutPanel({
       const result = await generateScoutPDF({
         scout: user,
         observation: notebookObservation,
-        classes,
+        classes: classes.filter((classData) => classData.slug === selected),
+        checklistClasses: classes,
         progress,
         submissions: mapScoutSubmissions(user.id, db),
         onProgress: ({ completed, total, fileCount, totalBytes }) => {
@@ -2276,7 +2318,7 @@ function LeadershipPanel({
     );
 
   const [selected, setSelected] =
-    useState('amigo');
+    useState(() => getPendingClassForScout(scouts[0]?.id, db, user.role) || 'amigo');
 
   const [search, setSearch] =
     useState('');
@@ -2346,18 +2388,20 @@ function LeadershipPanel({
 
           <select
             value={selectedId}
-            onChange={(event) =>
-              setSelectedId(
-                event.target.value
-              )
-            }
+            onChange={(event) => {
+              const nextId = event.target.value;
+              setSelectedId(nextId);
+              const pendingClass = getPendingClassForScout(nextId, db, user.role);
+              if (pendingClass) setSelected(pendingClass);
+            }}
           >
             {filtered.map((item) => (
               <option
                 key={item.id}
                 value={item.id}
+                className={scoutHasPendingReview(item.id, db, user.role) ? 'pending-scout-option' : ''}
               >
-                {item.name}
+                {scoutHasPendingReview(item.id, db, user.role) ? '🔴 ' : ''}{item.name}
               </option>
             ))}
           </select>
@@ -2611,7 +2655,7 @@ function RegionalPanel({
     );
 
   const [selected, setSelected] =
-    useState('amigo');
+    useState(() => getPendingClassForScout(scouts[0]?.id, db, user.role) || 'amigo');
 
   const [search, setSearch] =
     useState('');
@@ -2682,18 +2726,20 @@ function RegionalPanel({
 
           <select
             value={selectedId}
-            onChange={(event) =>
-              setSelectedId(
-                event.target.value
-              )
-            }
+            onChange={(event) => {
+              const nextId = event.target.value;
+              setSelectedId(nextId);
+              const pendingClass = getPendingClassForScout(nextId, db, user.role);
+              if (pendingClass) setSelected(pendingClass);
+            }}
           >
             {filtered.map((item) => (
               <option
                 key={item.id}
                 value={item.id}
+                className={scoutHasPendingReview(item.id, db, user.role) ? 'pending-scout-option' : ''}
               >
-                {item.name}
+                {scoutHasPendingReview(item.id, db, user.role) ? '🔴 ' : ''}{item.name}
               </option>
             ))}
           </select>
